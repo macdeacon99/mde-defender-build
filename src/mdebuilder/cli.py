@@ -24,6 +24,7 @@ from .baselines import baseline_to_settings, load_baseline, save_baseline
 from .profile import emit
 from .schema import ArraySetting, SchemaModel, Setting, load_schema, refresh_schema
 from .supporting import build_supporting, list_supporting, load_supporting_payloads
+from .validation import validate_baseline
 
 # Output and baselines are resolved relative to the current working directory,
 # so the tool behaves predictably when run from a repo checkout.
@@ -274,6 +275,28 @@ def validate(out_dir: Path) -> int:
     return 0 if ok else 1
 
 
+def report_baseline_errors(path: Path, errors: list[str]) -> None:
+    print(f"Baseline {path} failed schema validation ({len(errors)} error(s)):", file=sys.stderr)
+    for err in errors:
+        print(f"  - {err}", file=sys.stderr)
+
+
+def check_baseline(path: Path, model: SchemaModel) -> int:
+    """Validate a baseline against the schema only; 0 if clean, 1 otherwise."""
+    try:
+        doc = load_baseline(path)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Could not load baseline {path}: {exc}", file=sys.stderr)
+        return 1
+    errors = validate_baseline(doc, model)
+    if errors:
+        report_baseline_errors(path, errors)
+        return 1
+    n = len(doc.get("wdav_settings") or {})
+    print(f"Baseline {path} is valid ({n} setting(s), schema {model.version}).")
+    return 0
+
+
 def do_list(model: SchemaModel) -> None:
     print(f"Schema version {model.version}\n")
     print("Setting sections (com.microsoft.wdav):")
@@ -295,6 +318,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--from-baseline", type=Path, help="Build non-interactively from a baseline YAML."
+    )
+    ap.add_argument(
+        "--no-validate",
+        action="store_true",
+        help="Skip schema validation of --from-baseline (not recommended).",
+    )
+    ap.add_argument(
+        "--check-baseline",
+        type=Path,
+        metavar="FILE",
+        help="Validate a baseline YAML against the schema and exit 0/1 (for CI).",
     )
     ap.add_argument(
         "--out", type=Path, default=DEFAULT_OUT, help="Output directory (default: ./build)."
@@ -330,12 +364,27 @@ def main(argv=None) -> int:
         print(exc, file=sys.stderr)
         return 1
 
+    if args.check_baseline:
+        return check_baseline(args.check_baseline, model)
+
     if args.list:
         do_list(model)
         return 0
 
     if args.from_baseline:
         doc = load_baseline(args.from_baseline)
+        if args.no_validate:
+            print(
+                "WARNING: --no-validate set; baseline is NOT checked against the schema. "
+                "Unknown keys or wrong types will be silently ignored by Defender.",
+                file=sys.stderr,
+            )
+        else:
+            errors = validate_baseline(doc, model)
+            if errors:
+                report_baseline_errors(args.from_baseline, errors)
+                print("Nothing generated. Fix the baseline or pass --no-validate.", file=sys.stderr)
+                return 1
         flat = doc.get("wdav_settings", {})
         supporting = doc.get("supporting_profiles", [])
         meta = doc.get("metadata", {})
