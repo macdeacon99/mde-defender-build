@@ -40,11 +40,23 @@ def banner(model: SchemaModel) -> None:
     print("=" * 64)
 
 
-def collect_array_setting(setting: ArraySetting) -> list:
+def _summarise_entry(entry) -> str:
+    if isinstance(entry, dict):
+        return ", ".join(f"{k}={v}" for k, v in entry.items())
+    return str(entry)
+
+
+def collect_array_setting(setting: ArraySetting, existing: list | None = None) -> list:
     print(f"\n  {setting.title} ({setting.dotted})")
     if setting.description:
         print(f"    \u2139  {setting.description}")
     entries: list = []
+    if existing:
+        print(f"    Existing entries ({len(existing)}):")
+        for item in existing:
+            print(f"      - {_summarise_entry(item)}")
+        if prompts.confirm(f"    Keep the {len(existing)} existing entries?", default=True):
+            entries = list(existing)
     while prompts.confirm(f"    Add an entry to '{setting.title}'?", default=False):
         if setting.item_kind == "string":
             entries.append(prompts.text("      value"))
@@ -81,7 +93,10 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
         print(f"\n--- {model.section_title(section)} ---")
         for setting in model.settings_for(section):
             if isinstance(setting, ArraySetting):
-                entries = collect_array_setting(setting)
+                existing = preset_settings.get(setting.dotted)
+                entries = collect_array_setting(
+                    setting, existing if isinstance(existing, list) else None
+                )
                 if entries:
                     flat[setting.dotted] = entries
                 continue
