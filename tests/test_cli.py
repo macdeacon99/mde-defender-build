@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from mdebuilder.cli import main
+from mdebuilder.cli import generate, main
 
 EXAMPLE_DC = Path("examples/baselines/example_devicecontrol.yaml")
 EXAMPLE_BASIC = Path("examples/baselines/example_recommended.yaml")
@@ -45,3 +45,24 @@ def test_validate_after_build(tmp_path, capsys):
     rc = main(["--validate", "--out", str(tmp_path)])
     assert rc == 0
     assert "OK" in capsys.readouterr().out
+
+
+def test_generate_twice_overwrites_numbered_supporting(tmp_path, monkeypatch):
+    # Simulate Windows: Path.rename refuses to overwrite an existing target.
+    real_rename = Path.rename
+
+    def windows_rename(self, target):
+        if Path(target).exists():
+            raise FileExistsError(f"[WinError 183] {target}")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", windows_rename)
+
+    supporting = ["full_disk_access", "notifications"]
+    meta = {"organisation": "Example Org", "identifier_prefix": "com.example.mde"}
+    for _ in range(2):
+        generate({}, supporting, meta, tmp_path, strategy="concern")
+
+    for i, key in enumerate(supporting, start=3):
+        assert (tmp_path / f"MDE-{i:02d}-{key}.mobileconfig").exists()
+        assert not (tmp_path / f"{key}.mobileconfig").exists()
