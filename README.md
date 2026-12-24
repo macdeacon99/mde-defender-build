@@ -44,6 +44,8 @@ mde-builder --list                           # all sections + supporting profile
 mde-builder --refresh-schema                 # pull latest schema from Microsoft
 mde-builder --from-baseline examples/baselines/example_recommended.yaml
 mde-builder --from-baseline examples/baselines/example_devicecontrol.yaml
+mde-builder --check-baseline examples/baselines/example_recommended.yaml  # schema-check only, exit 0/1 (CI)
+mde-builder --from-baseline my.yaml --no-validate  # skip the schema check (not recommended)
 mde-builder --validate --out build           # lint output (plutil on macOS)
 mde-builder --split single                   # override the split strategy
 ```
