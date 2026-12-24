@@ -95,6 +95,8 @@ def test_generate_twice_overwrites_numbered_supporting(tmp_path, monkeypatch):
     for i, key in enumerate(supporting, start=3):
         assert (tmp_path / f"MDE-{i:02d}-{key}.mobileconfig").exists()
         assert not (tmp_path / f"{key}.mobileconfig").exists()
+
+
 def _array_setting(model, section: str, dotted: str) -> ArraySetting:
     return next(s for s in model.settings_for(section) if s.dotted == dotted)
 
