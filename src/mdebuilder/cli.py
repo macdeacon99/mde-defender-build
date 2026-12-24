@@ -113,7 +113,7 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
         section_labels,
         preselected=[
             lbl
-            for lbl, s in zip(section_labels, sectionable)
+            for lbl, s in zip(section_labels, sectionable, strict=True)
             if any(k.startswith(s + ".") for k in preset_settings)
         ],
     )
@@ -146,7 +146,7 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
     sup_labels = [f"{s['key']}  ({s['name']})" for s in supporting]
     preselected_sup = [
         lbl
-        for lbl, s in zip(sup_labels, supporting)
+        for lbl, s in zip(sup_labels, supporting, strict=True)
         if s["key"] in (preset or {}).get("supporting_profiles", [])
     ] or sup_labels
     chosen_sup_labels = prompts.checkbox(
