@@ -49,14 +49,43 @@ def collect_array_setting(setting: ArraySetting) -> list:
         if setting.item_kind == "string":
             entries.append(prompts.text("      value"))
         else:
-            entry = {}
-            for field, spec in setting.item_properties.items():
-                val = prompts.text(f"      {spec.get('title', field)} ({field})")
-                if val != "":
-                    entry[field] = val
+            entry = collect_object_entry(setting)
             if entry:
                 entries.append(entry)
     return entries
+
+
+def collect_object_entry(setting: ArraySetting) -> dict:
+    """Prompt for one object list entry, typed per field and honouring dependencies."""
+    entry: dict = {}
+    # Fields without dependencies first, so e.g. "$type" is chosen before what depends on it.
+    fields = sorted(
+        setting.item_properties.items(),
+        key=lambda kv: bool((kv[1].get("options") or {}).get("dependencies")),
+    )
+    for field, spec in fields:
+        opts = spec.get("options") or {}
+        deps = opts.get("dependencies") or {}
+        if any(entry.get(k) != v for k, v in deps.items()):
+            continue
+        kind = spec.get("type", "string")
+        default = spec.get("default")
+        if kind == "boolean" and isinstance(default, str):
+            default = default.strip().lower() == "true"
+        val = prompts.ask_value(
+            Setting(
+                path=setting.path + [field],
+                kind=kind,
+                title=spec.get("title", field),
+                description=spec.get("description", ""),
+                default=default,
+                enum=spec.get("enum"),
+                enum_titles=opts.get("enum_titles"),
+            )
+        )
+        if val is not None and val != "":
+            entry[field] = val
+    return entry
 
 
 def interactive_build(model: SchemaModel, preset: dict | None = None):
