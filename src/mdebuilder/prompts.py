@@ -85,7 +85,9 @@ def ask_value(setting) -> Any:
         choices = list(setting.enum)
         # show friendlier titles if the schema provides them
         if setting.enum_titles and len(setting.enum_titles) == len(choices):
-            display = [f"{v}  \u2014 {t}" for v, t in zip(choices, setting.enum_titles)]
+            display = [
+                f"{v}  \u2014 {t}" for v, t in zip(choices, setting.enum_titles, strict=True)
+            ]
             chosen = select(label, display, default=None)
             return choices[display.index(chosen)]
         return select(label, choices, default=str(setting.default) if setting.default else None)

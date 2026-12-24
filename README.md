@@ -4,7 +4,7 @@ An interactive CLI that builds Microsoft Defender for Endpoint (MDE)
 configuration profiles for macOS — the Defender equivalent of what the macOS
 Security Compliance Project (mSCP) does for CIS/NIST mobileconfigs.
 
-Runs on **macOS, Windows and Linux** (Python 3.9+). The only hard dependency is
+Runs on **macOS, Windows and Linux** (Python 3.10+). The only hard dependency is
 PyYAML; the optional `tui` extra (`questionary`) adds an arrow-key UI.
 
 [![CI](https://github.com/your-org/mde-config-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/your-org/mde-config-builder/actions/workflows/ci.yml)
@@ -44,6 +44,8 @@ mde-builder --list                           # all sections + supporting profile
 mde-builder --refresh-schema                 # pull latest schema from Microsoft
 mde-builder --from-baseline examples/baselines/example_recommended.yaml
 mde-builder --from-baseline examples/baselines/example_devicecontrol.yaml
+mde-builder --check-baseline examples/baselines/example_recommended.yaml  # schema-check only, exit 0/1 (CI)
+mde-builder --from-baseline my.yaml --no-validate  # skip the schema check (not recommended)
 mde-builder --validate --out build           # lint output (plutil on macOS)
 mde-builder --split single                   # override the split strategy
 ```
@@ -96,7 +98,7 @@ mdatp device-control policy validate --path build/device_control_policy.json
 ## Development
 
 ```bash
-make test     # pytest (also runs in CI on Linux/macOS/Windows, py3.9-3.12)
+make test     # pytest (also runs in CI on Linux/macOS/Windows, py3.10-3.12)
 make lint     # ruff check + ruff format --check + mypy
 make format   # auto-fix
 ```

@@ -24,6 +24,7 @@ from .baselines import baseline_to_settings, load_baseline, save_baseline
 from .profile import emit
 from .schema import ArraySetting, SchemaModel, Setting, load_schema, refresh_schema
 from .supporting import build_supporting, list_supporting, load_supporting_payloads
+from .validation import validate_baseline
 
 # Output and baselines are resolved relative to the current working directory,
 # so the tool behaves predictably when run from a repo checkout.
@@ -40,23 +41,64 @@ def banner(model: SchemaModel) -> None:
     print("=" * 64)
 
 
-def collect_array_setting(setting: ArraySetting) -> list:
+def _summarise_entry(entry) -> str:
+    if isinstance(entry, dict):
+        return ", ".join(f"{k}={v}" for k, v in entry.items())
+    return str(entry)
+
+
+def collect_array_setting(setting: ArraySetting, existing: list | None = None) -> list:
     print(f"\n  {setting.title} ({setting.dotted})")
     if setting.description:
         print(f"    \u2139  {setting.description}")
     entries: list = []
+    if existing:
+        print(f"    Existing entries ({len(existing)}):")
+        for item in existing:
+            print(f"      - {_summarise_entry(item)}")
+        if prompts.confirm(f"    Keep the {len(existing)} existing entries?", default=True):
+            entries = list(existing)
     while prompts.confirm(f"    Add an entry to '{setting.title}'?", default=False):
         if setting.item_kind == "string":
             entries.append(prompts.text("      value"))
         else:
-            entry = {}
-            for field, spec in setting.item_properties.items():
-                val = prompts.text(f"      {spec.get('title', field)} ({field})")
-                if val != "":
-                    entry[field] = val
+            entry = collect_object_entry(setting)
             if entry:
                 entries.append(entry)
     return entries
+
+
+def collect_object_entry(setting: ArraySetting) -> dict:
+    """Prompt for one object list entry, typed per field and honouring dependencies."""
+    entry: dict = {}
+    # Fields without dependencies first, so e.g. "$type" is chosen before what depends on it.
+    fields = sorted(
+        setting.item_properties.items(),
+        key=lambda kv: bool((kv[1].get("options") or {}).get("dependencies")),
+    )
+    for field, spec in fields:
+        opts = spec.get("options") or {}
+        deps = opts.get("dependencies") or {}
+        if any(entry.get(k) != v for k, v in deps.items()):
+            continue
+        kind = spec.get("type", "string")
+        default = spec.get("default")
+        if kind == "boolean" and isinstance(default, str):
+            default = default.strip().lower() == "true"
+        val = prompts.ask_value(
+            Setting(
+                path=setting.path + [field],
+                kind=kind,
+                title=spec.get("title", field),
+                description=spec.get("description", ""),
+                default=default,
+                enum=spec.get("enum"),
+                enum_titles=opts.get("enum_titles"),
+            )
+        )
+        if val is not None and val != "":
+            entry[field] = val
+    return entry
 
 
 def interactive_build(model: SchemaModel, preset: dict | None = None):
@@ -71,7 +113,7 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
         section_labels,
         preselected=[
             lbl
-            for lbl, s in zip(section_labels, sectionable)
+            for lbl, s in zip(section_labels, sectionable, strict=True)
             if any(k.startswith(s + ".") for k in preset_settings)
         ],
     )
@@ -81,7 +123,10 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
         print(f"\n--- {model.section_title(section)} ---")
         for setting in model.settings_for(section):
             if isinstance(setting, ArraySetting):
-                entries = collect_array_setting(setting)
+                existing = preset_settings.get(setting.dotted)
+                entries = collect_array_setting(
+                    setting, existing if isinstance(existing, list) else None
+                )
                 if entries:
                     flat[setting.dotted] = entries
                 continue
@@ -101,7 +146,7 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
     sup_labels = [f"{s['key']}  ({s['name']})" for s in supporting]
     preselected_sup = [
         lbl
-        for lbl, s in zip(sup_labels, supporting)
+        for lbl, s in zip(sup_labels, supporting, strict=True)
         if s["key"] in (preset or {}).get("supporting_profiles", [])
     ] or sup_labels
     chosen_sup_labels = prompts.checkbox(
@@ -139,8 +184,31 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
     return flat, chosen_sup, meta, device_control, strategy
 
 
+GENERATED_FILES = (
+    "com.microsoft.wdav.plist",
+    "com.microsoft.wdav.ext.plist",
+    "device_control_policy.json",
+)
+
+
+def clean_output(out_dir: Path) -> list[Path]:
+    """Remove artefacts from a previous build; never touches baselines or user files."""
+    candidates = set(out_dir.glob("MDE-*.mobileconfig"))
+    candidates.update(out_dir / name for name in GENERATED_FILES)
+    candidates.update(out_dir / f"{sp['key']}.mobileconfig" for sp in list_supporting())
+    removed = sorted(p for p in candidates if p.is_file())
+    for p in removed:
+        p.unlink()
+    if removed:
+        print(f"Removed {len(removed)} previously generated file(s) from {out_dir}:")
+        for p in removed:
+            print(f"  {p.name}")
+    return removed
+
+
 def generate(flat, supporting, meta, out_dir, *, device_control=None, strategy="concern"):
     out_dir.mkdir(parents=True, exist_ok=True)
+    clean_output(out_dir)
     settings = baseline_to_settings(flat)
     if device_control is not None:
         devicecontrol.wire_into_settings(settings, device_control)
@@ -169,7 +237,7 @@ def generate(flat, supporting, meta, out_dir, *, device_control=None, strategy="
         for i, key in enumerate(supporting, start=3):
             p = build_supporting(key, out_dir, organisation=org, identifier_prefix=prefix)
             ordered = out_dir / f"MDE-{i:02d}-{key}.mobileconfig"
-            p.rename(ordered)
+            p.replace(ordered)  # rename() fails on Windows if the target exists
             written.append(ordered)
     return written
 
@@ -207,6 +275,28 @@ def validate(out_dir: Path) -> int:
     return 0 if ok else 1
 
 
+def report_baseline_errors(path: Path, errors: list[str]) -> None:
+    print(f"Baseline {path} failed schema validation ({len(errors)} error(s)):", file=sys.stderr)
+    for err in errors:
+        print(f"  - {err}", file=sys.stderr)
+
+
+def check_baseline(path: Path, model: SchemaModel) -> int:
+    """Validate a baseline against the schema only; 0 if clean, 1 otherwise."""
+    try:
+        doc = load_baseline(path)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Could not load baseline {path}: {exc}", file=sys.stderr)
+        return 1
+    errors = validate_baseline(doc, model)
+    if errors:
+        report_baseline_errors(path, errors)
+        return 1
+    n = len(doc.get("wdav_settings") or {})
+    print(f"Baseline {path} is valid ({n} setting(s), schema {model.version}).")
+    return 0
+
+
 def do_list(model: SchemaModel) -> None:
     print(f"Schema version {model.version}\n")
     print("Setting sections (com.microsoft.wdav):")
@@ -228,6 +318,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--from-baseline", type=Path, help="Build non-interactively from a baseline YAML."
+    )
+    ap.add_argument(
+        "--no-validate",
+        action="store_true",
+        help="Skip schema validation of --from-baseline (not recommended).",
+    )
+    ap.add_argument(
+        "--check-baseline",
+        type=Path,
+        metavar="FILE",
+        help="Validate a baseline YAML against the schema and exit 0/1 (for CI).",
     )
     ap.add_argument(
         "--out", type=Path, default=DEFAULT_OUT, help="Output directory (default: ./build)."
@@ -263,12 +364,27 @@ def main(argv=None) -> int:
         print(exc, file=sys.stderr)
         return 1
 
+    if args.check_baseline:
+        return check_baseline(args.check_baseline, model)
+
     if args.list:
         do_list(model)
         return 0
 
     if args.from_baseline:
         doc = load_baseline(args.from_baseline)
+        if args.no_validate:
+            print(
+                "WARNING: --no-validate set; baseline is NOT checked against the schema. "
+                "Unknown keys or wrong types will be silently ignored by Defender.",
+                file=sys.stderr,
+            )
+        else:
+            errors = validate_baseline(doc, model)
+            if errors:
+                report_baseline_errors(args.from_baseline, errors)
+                print("Nothing generated. Fix the baseline or pass --no-validate.", file=sys.stderr)
+                return 1
         flat = doc.get("wdav_settings", {})
         supporting = doc.get("supporting_profiles", [])
         meta = doc.get("metadata", {})

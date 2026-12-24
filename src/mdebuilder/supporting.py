@@ -21,7 +21,7 @@ from typing import Any
 
 import yaml
 
-from .profile import _new_uuid, wrap_profile, write_plist
+from .profile import stable_uuid, wrap_profile, write_plist
 
 SUPPORTING_DIR = Path(__file__).resolve().parent / "data" / "supporting"
 
@@ -42,38 +42,46 @@ def list_supporting() -> list[dict[str, Any]]:
     return items
 
 
-def load_supporting_payloads(
-    key: str, *, organisation: str, identifier_prefix: str
-) -> list[dict[str, Any]]:
-    """Return the raw payload dicts for a supporting profile (for 'single' split)."""
+def _load_doc(key: str) -> dict[str, Any]:
     path = SUPPORTING_DIR / f"{key}.yaml"
-    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _normalise_payloads(
+    doc: dict[str, Any], key: str, *, organisation: str, identifier_prefix: str
+) -> list[dict[str, Any]]:
+    """Copy the YAML-defined payload bodies and fill in the standard Payload* keys.
+
+    The identifier is resolved first so the PayloadUUID can be derived from it
+    deterministically; index-based identifiers keep payloads within a key distinct.
+    """
     payloads: list[dict[str, Any]] = []
-    for p in doc.get("payloads", []):
-        payload = dict(p)
+    for index, p in enumerate(doc.get("payloads", [])):
+        payload = dict(p)  # copy the YAML-defined body verbatim
         payload.setdefault("PayloadVersion", 1)
         payload.setdefault("PayloadEnabled", True)
-        payload.setdefault("PayloadUUID", _new_uuid())
-        payload.setdefault("PayloadIdentifier", f"{identifier_prefix}.{key}.{len(payloads)}")
+        payload.setdefault("PayloadIdentifier", f"{identifier_prefix}.{key}.{index}")
+        payload.setdefault("PayloadUUID", stable_uuid(payload["PayloadIdentifier"]))
         payload.setdefault("PayloadOrganization", organisation)
         payloads.append(payload)
     return payloads
 
 
+def load_supporting_payloads(
+    key: str, *, organisation: str, identifier_prefix: str
+) -> list[dict[str, Any]]:
+    """Return the raw payload dicts for a supporting profile (for 'single' split)."""
+    return _normalise_payloads(
+        _load_doc(key), key, organisation=organisation, identifier_prefix=identifier_prefix
+    )
+
+
 def build_supporting(key: str, out_dir: Path, *, organisation: str, identifier_prefix: str) -> Path:
     """Render one supporting profile YAML into a .mobileconfig."""
-    path = SUPPORTING_DIR / f"{key}.yaml"
-    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-
-    payloads: list[dict[str, Any]] = []
-    for p in doc.get("payloads", []):
-        payload = dict(p)  # copy the YAML-defined body verbatim
-        payload.setdefault("PayloadVersion", 1)
-        payload.setdefault("PayloadEnabled", True)
-        payload.setdefault("PayloadUUID", _new_uuid())
-        payload.setdefault("PayloadIdentifier", f"{identifier_prefix}.{key}.{len(payloads)}")
-        payload.setdefault("PayloadOrganization", organisation)
-        payloads.append(payload)
+    doc = _load_doc(key)
+    payloads = _normalise_payloads(
+        doc, key, organisation=organisation, identifier_prefix=identifier_prefix
+    )
 
     profile = wrap_profile(
         payloads,

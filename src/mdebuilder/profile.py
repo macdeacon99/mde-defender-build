@@ -19,9 +19,18 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+# Fixed namespace for PayloadUUIDs. Never change it: doing so would change every
+# generated UUID and make all previously deployed profiles look different.
+UUID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "mde-config-builder")
 
-def _new_uuid() -> str:
-    return str(uuid.uuid4()).upper()
+
+def stable_uuid(identifier: str) -> str:
+    """Deterministic, uppercase PayloadUUID derived from a PayloadIdentifier.
+
+    Rebuilding the same baseline yields byte-identical profiles, so GitOps diffs
+    only show real changes. Distinct identifiers always give distinct UUIDs.
+    """
+    return str(uuid.uuid5(UUID_NAMESPACE, identifier)).upper()
 
 
 def set_nested(root: dict[str, Any], path: list[str], value: Any) -> None:
@@ -45,7 +54,7 @@ def build_wdav_payload(
         "PayloadType": payload_type,
         "PayloadVersion": 1,
         "PayloadIdentifier": identifier,
-        "PayloadUUID": _new_uuid(),
+        "PayloadUUID": stable_uuid(identifier),
         "PayloadEnabled": True,
         "PayloadDisplayName": display_name,
         "PayloadOrganization": organisation,
@@ -68,7 +77,7 @@ def wrap_profile(
         "PayloadType": "Configuration",
         "PayloadVersion": 1,
         "PayloadScope": "System",
-        "PayloadUUID": _new_uuid(),
+        "PayloadUUID": stable_uuid(identifier),
         "PayloadIdentifier": identifier,
         "PayloadDisplayName": display_name,
         "PayloadDescription": description,
@@ -129,6 +138,13 @@ def split_settings(settings: dict[str, Any]) -> tuple[dict[str, Any], dict[str, 
     return main, ext
 
 
+def _write_device_control_json(policy: dict[str, Any], out_dir: Path) -> Path:
+    """Write the raw Device Control policy for `mdatp device-control policy validate`."""
+    dc_path = out_dir / "device_control_policy.json"
+    dc_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+    return dc_path
+
+
 def emit(
     settings: dict[str, Any],
     out_dir: Path,
@@ -166,7 +182,10 @@ def emit(
         )
         out = out_dir / "MDE-combined.mobileconfig"
         write_plist(profile, out)
-        return [out]
+        written.append(out)
+        if device_control_policy is not None:
+            written.append(_write_device_control_json(device_control_policy, out_dir))
+        return written
 
     # --- concern split -----------------------------------------------------
     main, ext = split_settings(settings)
@@ -206,8 +225,6 @@ def emit(
 
     # Raw Device Control policy JSON, for `mdatp device-control policy validate`
     if device_control_policy is not None:
-        dc_path = out_dir / "device_control_policy.json"
-        dc_path.write_text(json.dumps(device_control_policy, indent=2), encoding="utf-8")
-        written.append(dc_path)
+        written.append(_write_device_control_json(device_control_policy, out_dir))
 
     return written

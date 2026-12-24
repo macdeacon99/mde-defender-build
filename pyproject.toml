@@ -7,7 +7,7 @@ name = "mde-config-builder"
 version = "0.1.0"
 description = "Interactive builder for Microsoft Defender for Endpoint macOS configuration profiles, driven by Microsoft's published schema."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { file = "LICENSE" }
 keywords = ["macos", "defender", "mde", "mdm", "jamf", "intune", "mobileconfig", "device-control"]
 authors = [{ name = "mac@ team" }]
@@ -50,7 +50,7 @@ include = ["src/mdebuilder/**"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py310"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
