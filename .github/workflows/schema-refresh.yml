@@ -17,15 +17,15 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e .
       - name: Refresh schema from Microsoft
         run: mde-builder --refresh-schema
       - name: Open PR if the schema changed
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@v8
         with:
           commit-message: "chore: refresh Microsoft Defender macOS schema"
           title: "chore: refresh Defender macOS schema"
