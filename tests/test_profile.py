@@ -1,5 +1,6 @@
 """Tests for profile assembly, the wdav/.ext split, and emit strategies."""
 
+import json
 import plistlib
 
 from mdebuilder.profile import (
@@ -93,6 +94,25 @@ def test_emit_single_is_one_profile_with_all_payloads(tmp_path):
     assert "com.microsoft.wdav" in types
     assert "com.apple.system-extension-policy" in types
 
+
+def test_emit_single_writes_device_control_json(tmp_path):
+    policy = {"settings": {}, "groups": [], "rules": []}
+    settings = {
+        "antivirusEngine": {"enableRealTimeProtection": True},
+        "deviceControl": {"policy": policy},
+    }
+    written = emit(
+        settings,
+        tmp_path,
+        organisation="Org",
+        identifier_prefix="com.test.mde",
+        strategy="single",
+        device_control_policy=policy,
+    )
+    dc_path = tmp_path / "device_control_policy.json"
+    assert dc_path.exists()
+    assert dc_path in written
+    assert json.loads(dc_path.read_text(encoding="utf-8")) == policy
 
 def test_generated_profiles_are_valid_plists(tmp_path):
     settings = {"cloudService": {"enabled": True}}
