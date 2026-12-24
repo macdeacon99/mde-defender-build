@@ -169,7 +169,7 @@ def generate(flat, supporting, meta, out_dir, *, device_control=None, strategy="
         for i, key in enumerate(supporting, start=3):
             p = build_supporting(key, out_dir, organisation=org, identifier_prefix=prefix)
             ordered = out_dir / f"MDE-{i:02d}-{key}.mobileconfig"
-            p.rename(ordered)
+            p.replace(ordered)  # rename() fails on Windows if the target exists
             written.append(ordered)
     return written
 
