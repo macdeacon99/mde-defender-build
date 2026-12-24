@@ -139,8 +139,31 @@ def interactive_build(model: SchemaModel, preset: dict | None = None):
     return flat, chosen_sup, meta, device_control, strategy
 
 
+GENERATED_FILES = (
+    "com.microsoft.wdav.plist",
+    "com.microsoft.wdav.ext.plist",
+    "device_control_policy.json",
+)
+
+
+def clean_output(out_dir: Path) -> list[Path]:
+    """Remove artefacts from a previous build; never touches baselines or user files."""
+    candidates = set(out_dir.glob("MDE-*.mobileconfig"))
+    candidates.update(out_dir / name for name in GENERATED_FILES)
+    candidates.update(out_dir / f"{sp['key']}.mobileconfig" for sp in list_supporting())
+    removed = sorted(p for p in candidates if p.is_file())
+    for p in removed:
+        p.unlink()
+    if removed:
+        print(f"Removed {len(removed)} previously generated file(s) from {out_dir}:")
+        for p in removed:
+            print(f"  {p.name}")
+    return removed
+
+
 def generate(flat, supporting, meta, out_dir, *, device_control=None, strategy="concern"):
     out_dir.mkdir(parents=True, exist_ok=True)
+    clean_output(out_dir)
     settings = baseline_to_settings(flat)
     if device_control is not None:
         devicecontrol.wire_into_settings(settings, device_control)

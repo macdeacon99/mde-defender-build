@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from mdebuilder.cli import generate, main
 
@@ -38,6 +39,32 @@ def test_build_single_strategy_override(tmp_path):
     rc = main(["--from-baseline", str(EXAMPLE_BASIC), "--out", str(tmp_path), "--split", "single"])
     assert rc == 0
     assert (tmp_path / "MDE-combined.mobileconfig").exists()
+
+
+def test_rebuild_removes_stale_artefacts(tmp_path):
+    out = tmp_path / "build"
+    doc = yaml.safe_load(EXAMPLE_BASIC.read_text(encoding="utf-8"))
+    supporting = doc["supporting_profiles"]
+    assert len(supporting) >= 2
+    stale = out / f"MDE-{len(supporting) + 2:02d}-{supporting[-1]}.mobileconfig"
+
+    full = tmp_path / "full.yaml"
+    full.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    assert main(["--from-baseline", str(full), "--out", str(out)]) == 0
+    assert stale.exists()
+
+    (out / "notes.txt").write_text("keep me", encoding="utf-8")
+    (out / "last_build.yaml").write_text("metadata: {}\n", encoding="utf-8")
+
+    doc["supporting_profiles"] = supporting[:-1]
+    fewer = tmp_path / "fewer.yaml"
+    fewer.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    assert main(["--from-baseline", str(fewer), "--out", str(out)]) == 0
+
+    assert not stale.exists()
+    assert (out / f"MDE-{len(supporting) + 1:02d}-{supporting[-2]}.mobileconfig").exists()
+    assert (out / "notes.txt").read_text(encoding="utf-8") == "keep me"
+    assert (out / "last_build.yaml").exists()
 
 
 def test_validate_after_build(tmp_path, capsys):
