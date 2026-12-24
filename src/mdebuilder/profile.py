@@ -19,7 +19,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-
 # Fixed namespace for PayloadUUIDs. Never change it: doing so would change every
 # generated UUID and make all previously deployed profiles look different.
 UUID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_DNS, "mde-config-builder")

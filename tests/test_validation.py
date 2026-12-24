@@ -203,9 +203,7 @@ def test_from_baseline_refuses_invalid(tmp_path, capsys):
 
 def test_from_baseline_no_validate_bypasses_with_warning(tmp_path, capsys):
     out = tmp_path / "build"
-    rc = main(
-        ["--from-baseline", str(_bad_baseline(tmp_path)), "--out", str(out), "--no-validate"]
-    )
+    rc = main(["--from-baseline", str(_bad_baseline(tmp_path)), "--out", str(out), "--no-validate"])
     assert rc == 0
     assert "WARNING" in capsys.readouterr().err
     assert (out / "MDE-01-defender-settings.mobileconfig").exists()

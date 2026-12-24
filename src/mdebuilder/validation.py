@@ -80,9 +80,7 @@ def _check_array(setting: ArraySetting, value: Any, where: str) -> list[str]:
         for fname, fval in item.items():
             spec = fields.get(fname)
             if spec is None:
-                errors.append(
-                    f"{loc}: unknown field '{fname}'{_suggest(str(fname), list(fields))}"
-                )
+                errors.append(f"{loc}: unknown field '{fname}'{_suggest(str(fname), list(fields))}")
                 continue
             problem = _check_scalar(node_kind(spec), fval, spec.get("enum"))
             if problem:

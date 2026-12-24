@@ -117,6 +117,7 @@ def test_emit_single_writes_device_control_json(tmp_path):
     assert dc_path in written
     assert json.loads(dc_path.read_text(encoding="utf-8")) == policy
 
+
 def test_generated_profiles_are_valid_plists(tmp_path):
     settings = {"cloudService": {"enabled": True}}
     written = emit(
